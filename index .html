@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Connect Hub | Owner: Waseem Akram</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      background-color: #0b0f19;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+    .panel-surface {
+      background: linear-gradient(155deg, #141a29 0%, #0e1320 65%, #0b0f19 100%);
+      border: 1px solid rgba(250, 204, 21, 0.22);
+    }
+    @keyframes toastDrop {
+      from { transform: translateY(-14px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .toast-anim { animation: toastDrop 0.22s ease-out forwards; }
+
+    @media print {
+      body * { visibility: hidden !important; }
+      body.printing-cards #printCardsRoot,
+      body.printing-cards #printCardsRoot * { visibility: visible !important; }
+      body.printing-cards #printCardsRoot {
+        position: fixed !important;
+        inset: 0 !important;
+        background: #ffffff !important;
+        padding: 0.15in !important;
+        overflow: visible !important;
+      }
+      body.printing-cards .print-cards-grid {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 0.2in !important;
+      }
+      body.printing-cards .print-card-tile {
+        width: 4in !important;
+        height: 4in !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        border: 1px dashed #64748b !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        background: #0b0f19 !important;
+      }
+      body.printing-cards .print-card-tile canvas {
+        width: 4in !important;
+        height: 4in !important;
+        display: block !important;
+      }
+      body.printing-slips #printSlipsRoot,
+      body.printing-slips #printSlipsRoot * { visibility: visible !important; }
+      body.printing-slips #printSlipsRoot {
+        position: fixed !important;
+        inset: 0 !important;
+        background: #ffffff !important;
+        padding: 0.25in !important;
+        overflow: visible !important;
+      }
+      body.printing-slips .slip-card {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <div id="toastContainer" class="fixed top-3 left-1/2 -translate-x-1/2 z-[120] flex flex-col items-center gap-2 w-[92%] max-w-md pointer-events-none"></div>
+
+  <header class="sticky top-0 z-40 border-b border-slate-800/90 bg-[#0b0f19]/95 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-yellow-400 to-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-lg shadow-yellow-500/20">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 8.5a7.5 7.5 0 0 1 0 7M9.5 6.2a11.8 11.8 0 0 1 0 11.6M13 4a16 16 0 0 1 0 16" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-black text-white leading-tight truncate">Smart Connect Hub</h1>
+          <p id="authStatusText" class="text-xs font-semibold text-yellow-400 truncate">Owner: Waseem Akram • Cloud Sync</p>
+        </div>
+      </div>
+
+      <nav class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button id="tabAdmin" onclick="switchTab('admin')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-yellow-400 text-slate-950 shadow transition">
+          Admin Dashboard
+        </button>
+        <button id="tabPrintCards" onclick="switchTab('printCards')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+          Full Print Cards Sheet (4×4 in)
+        </button>
+        <button id="tabSlips" onclick="switchTab('slips')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+          Confidential Activation Slips (PIN)
+        </button>
+        <button id="authActionBtn" onclick="handleAuthButton()" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition">
+          Admin Login
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-7 space-y-6">
+    <section id="viewAdmin" class="space-y-5">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Cards</p>
+          <p id="kpiTotal" class="text-2xl sm:text-3xl font-black text-white mt-1">0</p>
+        </div>
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Unclaimed Stock</p>
+          <p id="kpiUnclaimed" class="text-2xl sm:text-3xl font-black text-sky-400 mt-1">0</p>
+        </div>
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Active Clients</p>
+          <p id="kpiActive" class="text-2xl sm:text-3xl font-black text-emerald-400 mt-1">0</p>
+        </div>
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-yellow-400">Total Taps / Scans</p>
+          <p id="kpiTaps" class="text-2xl sm:text-3xl font-black text-yellow-400 mt-1">0</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="openBulkModal()" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg shadow-yellow-500/20 active:scale-95 transition">
+          + Bulk Generate IDs
+        </button>
+        <button onclick="syncFromCloud(true)" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-yellow-300 border border-slate-700 active:scale-95 transition">
+          Sync Cloud
+        </button>
+        <button onclick="exportCsv()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-slate-700 active:scale-95 transition">
+          Export CSV
+        </button>
+        <button onclick="exportJson()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-700 active:scale-95 transition">
+          Export JSON
+        </button>
+        <label class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-700 active:scale-95 transition cursor-pointer">
+          Import JSON
+          <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" onchange="importJson(event)" />
+        </label>
+        <button onclick="resetDemo()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-red-500/15 text-red-300 border border-slate-700 active:scale-95 transition">
+          Reset Demo
+        </button>
+      </div>
+
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button data-filter="all" onclick="setFilter('all')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-extrabold bg-yellow-400 text-slate-950 transition">All</button>
+          <button data-filter="unclaimed" onclick="setFilter('unclaimed')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 transition">Unclaimed</button>
+          <button data-filter="active" onclick="setFilter('active')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 transition">Active</button>
+          <button data-filter="paused" onclick="setFilter('paused')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 transition">Paused</button>
+        </div>
+        <input id="searchInput" type="text" oninput="renderDashboard()" placeholder="Search Card ID, 4-digit PIN, or shop name..." class="w-full sm:w-80 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-yellow-400" />
+      </div>
+
+      <div id="cardsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+    </section>
+
+    <section id="viewPrintCards" class="hidden space-y-4">
+      <div class="panel-surface rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <span class="inline-block px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">
+            4×4 inch (101.6 × 101.6 mm) • 1200×1200 px @ 300 DPI • Matte Finish • Safe Margin: 3–4 mm • Tip: Place NTAG213/215 behind center
+          </span>
+          <p class="text-xs text-slate-400 pt-1">
+            Security Notice: 4-digit PINs are <strong class="text-emerald-400">strictly excluded</strong> from outer cards and PNG exports.
+          </p>
+        </div>
+        <button onclick="triggerPrint('cards')" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg shrink-0 active:scale-95 transition">
+          Print 4×4 in Sheet
+        </button>
+      </div>
+      <div id="printCardsRoot">
+        <div id="printCardsGrid" class="print-cards-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <section id="viewSlips" class="hidden space-y-4">
+      <div class="panel-surface rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-white">Confidential Activation Slips (A4 Envelope Inserts)</h2>
+          <p class="text-xs text-slate-400">Print on A4 white paper, cut along dashed lines, and seal inside each card envelope.</p>
+        </div>
+        <button onclick="triggerPrint('slips')" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-black bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-lg shrink-0 active:scale-95 transition">
+          Print Slips / Save PDF
+        </button>
+      </div>
+      <div id="printSlipsRoot">
+        <div id="slipsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bulk Modal -->
+  <div id="bulkModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <h3 class="text-base font-extrabold text-white">+ Bulk Generate Smart Card IDs</h3>
+        <button onclick="closeBulkModal()" class="text-slate-400 hover:text-white text-lg font-bold px-2">✕</button>
+      </div>
+      <form onsubmit="submitBulkGenerate(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1.5">Batch Count</label>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" onclick="setBulkCount(5)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-black bg-yellow-400 text-slate-950">5</button>
+            <button type="button" onclick="setBulkCount(10)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">10</button>
+            <button type="button" onclick="setBulkCount(25)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">25</button>
+            <button type="button" onclick="setBulkCount(50)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">50</button>
+          </div>
+          <input id="bulkCountInput" type="hidden" value="5" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1.5">Brand Footer (Saved &amp; Printed on Cards &amp; Slips)</label>
+          <input id="bulkFooterInput" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeBulkModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">Cancel</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950">Generate Cards</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Edit Modal -->
+  <div id="adminEditModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md panel-surface rounded-3xl shadow-2xl overflow-hidden my-auto">
+      <div class="h-1.5 bg-gradient-to-r from-yellow-400 via-amber-400 to-emerald-400"></div>
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <span id="adminEditBadge" class="text-xs font-mono font-extrabold text-yellow-400">CARD-105 • ADMIN EDIT</span>
+        <button onclick="closeAdminEditModal()" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200">Close ✕</button>
+      </div>
+      <form onsubmit="submitAdminEdit(event)" class="p-5 sm:p-6 space-y-3">
+        <input id="editCardId" type="hidden" />
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Business Name *</label>
+          <input id="editBiz" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Google Review Link</label>
+          <input id="editGoogle" type="url" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-300 mb-1">UPI ID</label>
+            <input id="editUpi" type="text" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-yellow-400" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-300 mb-1">WhatsApp Number</label>
+            <input id="editWa" type="tel" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-yellow-400" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Instagram / Website URL</label>
+          <input id="editInsta" type="url" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Card Status</label>
+          <select id="editStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400">
+            <option value="active">Active</option>
+            <option value="paused">Paused</option>
+          </select>
+        </div>
+        <button type="submit" class="w-full py-3 rounded-xl text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg transition mt-2">
+          Save Changes (Admin Override)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Client Activation / Live Card Modal -->
+  <div id="clientModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md panel-surface rounded-3xl shadow-2xl overflow-hidden my-auto relative">
+      <div class="h-1.5 bg-gradient-to-r from-yellow-400 via-amber-400 to-sky-400"></div>
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <span id="clientModalBadge" class="text-xs font-mono font-extrabold text-yellow-400">CARD-101</span>
+        <button onclick="closeClientModal()" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200">Close ✕</button>
+      </div>
+      <div id="clientModalBody" class="p-5 sm:p-6"></div>
+    </div>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm panel-surface rounded-3xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <span class="text-xs font-mono font-extrabold text-yellow-400">SUPABASE ADMIN LOGIN</span>
+        <button onclick="closeAuthModal()" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200">Close ✕</button>
+      </div>
+      <form onsubmit="submitAdminLogin(event)" class="p-5 space-y-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Admin Email</label>
+          <input id="loginEmail" type="email" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Password</label>
+          <input id="loginPassword" type="password" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <button type="submit" class="w-full py-3 rounded-xl text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg transition">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const SUPABASE_URL = 'https://atjedybwcxjrvrehxkhr.supabase.co';
+      const SUPABASE_ANON_KEY = 'sb_publishable_5fffKcS_GtwaqlRfp9qWzA_9dsuIWkp';
+      const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+      const STORAGE_CARDS_KEY = 'smart_connect_hub_cards_v2';
+      const STORAGE_FOOTER_KEY = 'smart_connect_hub_footer_v2';
+      const DEFAULT_FOOTER = 'Powered by Waseem Akram • Smart Connect Cards';
+
+      const SEED_CARDS = [
+        { id: 'CARD-101', pin: '4821', status: 'unclaimed', businessName: '', googleReview: '', upi: '', whatsapp: '', instagram: '', taps: 0 },
+        { id: 'CARD-102', pin: '7390', status: 'unclaimed', businessName: '', googleReview: '', upi: '', whatsapp: '', instagram: '', taps: 0 },
+        { id: 'CARD-103', pin: '2154', status: 'unclaimed', businessName: '', googleReview: '', upi: '', whatsapp: '', instagram: '', taps: 0 },
+        { id: 'CARD-104', pin: '8642', status: 'unclaimed', businessName: '', googleReview: '', upi: '', whatsapp: '', instagram: '', taps: 0 },
+        {
+          id: 'CARD-105',
+          pin: '5512',
+          status: 'active',
+          businessName: 'Royal Cuts Salon',
+          googleReview: 'https://search.google.com/local/writereview?placeid=demo',
+          upi: 'royalcuts@upi',
+          whatsapp: '9876543210',
+          instagram: 'https://instagram.com/royalcuts',
+          taps: 42
+        }
+      ];
+
+      let memCards = SEED_CARDS.map(c => ({ ...c }));
+      let memFooter = DEFAULT_FOOTER;
+      let activeFilter = 'all';
+      let activeTab = 'admin';
+      let adminSession = null;
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function cloneSeed() {
+        return SEED_CARDS.map(c => ({ ...c }));
+      }
+
+      function normalizeCard(row) {
+        return {
+          id: String(row.id),
+          pin: row.pin || '',
+          status: row.status || 'unclaimed',
+          businessName: row.business_name ?? row.businessName ?? '',
+          googleReview: row.google_review ?? row.googleReview ?? '',
+          upi: row.upi ?? '',
+          whatsapp: row.whatsapp ?? '',
+          instagram: row.instagram ?? '',
+          taps: Number(row.taps ?? 0)
+        };
+      }
+
+      function loadCards() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_CARDS_KEY);
+          if (!raw) return cloneSeed();
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) && parsed.length ? parsed.map(normalizeCard) : cloneSeed();
+        } catch {
+          return memCards.map(c => ({ ...c }));
+        }
+      }
+
+      function saveCardsLocal(cards) {
+        memCards = cards.map(c => ({ ...c }));
+        try { window.localStorage.setItem(STORAGE_CARDS_KEY, JSON.stringify(cards)); } catch {}
+      }
+
+      function loadFooter() {
+        try {
+          return window.localStorage.getItem(STORAGE_FOOTER_KEY) || DEFAULT_FOOTER;
+        } catch {
+          return memFooter;
+        }
+      }
+
+      function saveFooterLocal(footer) {
+        memFooter = footer;
+        try { window.localStorage.setItem(STORAGE_FOOTER_KEY, footer); } catch {}
+      }
+
+      function showToast(msg, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const colors = {
+          info: 'bg-slate-900 border-yellow-400/50 text-yellow-200',
+          success: 'bg-emerald-950 border-emerald-400/60 text-emerald-200',
+          error: 'bg-red-950 border-red-400/60 text-red-200'
+        };
+        const el = document.createElement('div');
+        el.className = `toast-anim px-4 py-2.5 rounded-2xl border text-xs font-bold shadow-2xl ${colors[type] || colors.info}`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => el.remove(), 3200);
+      }
+
+      function updateAuthUi() {
+        const btn = document.getElementById('authActionBtn');
+        const txt = document.getElementById('authStatusText');
+        if (adminSession?.user) {
+          btn.textContent = 'Sign Out';
+          txt.textContent = `Owner: Waseem Akram • Admin (${adminSession.user.email})`;
+        } else {
+          btn.textContent = 'Admin Login';
+          txt.textContent = 'Owner: Waseem Akram • Cloud Sync';
+        }
+      }
+
+      async function syncFromCloud(notify = false) {
+        if (!sb) return;
+        try {
+          const { data: settings } = await sb.from('hub_settings').select('value').eq('key', 'footer').maybeSingle();
+          if (settings?.value) saveFooterLocal(settings.value);
+
+          if (adminSession?.user) {
+            const { data, error } = await sb.from('cards').select('*').order('id', { ascending: true });
+            if (error) throw error;
+            if (Array.isArray(data) && data.length) {
+              saveCardsLocal(data.map(normalizeCard));
+            }
+          }
+          renderAll();
+          if (notify) showToast('Cloud synced', 'success');
+        } catch (err) {
+          if (notify) showToast(`Sync note: ${err.message || 'using local cache'}`, 'info');
+        }
+      }
+
+      async function upsertCardsCloud(cards) {
+        if (!sb || !adminSession?.user) return;
+        const payload = cards.map(c => ({
+          id: c.id,
+          pin: c.pin || '0000',
+          status: c.status,
+          business_name: c.businessName || '',
+          google_review: c.googleReview || '',
+          upi: c.upi || '',
+          whatsapp: c.whatsapp || '',
+          instagram: c.instagram || '',
+          taps: Number(c.taps ?? 0),
+          updated_at: new Date().toISOString()
+        }));
+        const { error } = await sb.from('cards').upsert(payload);
+        if (error) throw error;
+      }
+
+      function getCardUrl(cardId) {
+        const url = new URL(window.location.href);
+        url.search = '';
+        url.hash = '';
+        url.searchParams.set('card', cardId);
+        return url.toString();
+      }
+
+      function renderDashboard() {
+        const cards = loadCards();
+        const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+
+        document.getElementById('kpiTotal').textContent = cards.length;
+        document.getElementById('kpiUnclaimed').textContent = cards.filter(c => c.status === 'unclaimed').length;
+        document.getElementById('kpiActive').textContent = cards.filter(c => c.status === 'active').length;
+        document.getElementById('kpiTaps').textContent = cards.reduce((s, c) => s + Number(c.taps || 0), 0);
+
+        const filtered = cards.filter(c => {
+          if (activeFilter !== 'all' && c.status !== activeFilter) return false;
+          if (!q) return true;
+          return (
+            c.id.toLowerCase().includes(q) ||
+            (adminSession?.user && String(c.pin).toLowerCase().includes(q)) ||
+            (c.businessName || '').toLowerCase().includes(q)
+          );
+        });
+
+        const grid = document.getElementById('cardsGrid');
+        grid.innerHTML = filtered.map(c => {
+          const badge = c.status === 'active'
+            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+            : c.status === 'paused'
+              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              : 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+          const pinDisplay = adminSession?.user ? escapeHtml(c.pin) : '••••';
+          return `
+            <div class="panel-surface rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="font-mono text-sm font-black text-yellow-400">${escapeHtml(c.id)}</p>
+                  <p class="text-sm font-bold text-white mt-0.5">${escapeHtml(c.businessName || 'Unclaimed Stock')}</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-lg text-[11px] font-extrabold uppercase border ${badge}">${escapeHtml(c.status)}</span>
+              </div>
+              <div class="flex items-center justify-between text-xs text-slate-400">
+                <span>PIN: <strong class="font-mono text-slate-200">${pinDisplay}</strong></span>
+                <span>Taps: <strong class="text-yellow-300">${Number(c.taps || 0)}</strong></span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                <button onclick="openClientPreview('${escapeHtml(c.id)}')" class="py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white transition">Open</button>
+                <button onclick="openAdminEdit('${escapeHtml(c.id)}')" class="py-2 rounded-xl text-xs font-bold bg-yellow-400/15 hover:bg-yellow-400/25 text-yellow-300 border border-yellow-400/30 transition">Edit</button>
+                <button onclick="copyCardLink('${escapeHtml(c.id)}')" class="py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-sky-300 transition">Copy Link</button>
+              </div>
+            </div>
+          `;
+        }).join('') || '<p class="text-sm text-slate-400 col-span-full">No matching cards found.</p>';
+      }
+
+      function renderPrintCards() {
+        const cards = loadCards();
+        const footer = loadFooter();
+        const grid = document.getElementById('printCardsGrid');
+        grid.innerHTML = cards.map(c => `
+          <div class="print-card-tile panel-surface rounded-2xl p-5 flex flex-col justify-between aspect-square">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-black text-yellow-400">${escapeHtml(c.id)}</span>
+              <span class="text-[10px] uppercase tracking-wider text-slate-400">NFC / QR</span>
+            </div>
+            <div class="text-center space-y-1">
+              <p class="text-lg font-black text-white">${escapeHtml(c.businessName || 'Smart Connect Card')}</p>
+              <p class="text-[11px] font-mono text-slate-400 break-all">${escapeHtml(getCardUrl(c.id))}</p>
+            </div>
+            <p class="text-[10px] text-center text-yellow-300/90 truncate">${escapeHtml(footer)}</p>
+          </div>
+        `).join('');
+      }
+
+      function renderSlips() {
+        const cards = loadCards();
+        const footer = loadFooter();
+        const grid = document.getElementById('slipsGrid');
+        if (!adminSession?.user) {
+          grid.innerHTML = `
+            <div class="panel-surface rounded-2xl p-6 col-span-full text-center space-y-3">
+              <p class="text-sm font-bold text-yellow-300">Admin Login Required</p>
+              <p class="text-xs text-slate-400">Confidential PIN slips are hidden until you sign in with your Supabase admin account.</p>
+              <button onclick="openAuthModal()" class="px-4 py-2 rounded-xl text-xs font-black bg-yellow-400 text-slate-950">Sign In as Admin</button>
+            </div>
+          `;
+          return;
+        }
+        grid.innerHTML = cards.map(c => `
+          <div class="slip-card panel-surface rounded-2xl p-5 border-dashed border-2 border-slate-700 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-sm font-black text-yellow-400">${escapeHtml(c.id)}</span>
+              <span class="font-mono text-base font-black text-emerald-300">PIN: ${escapeHtml(c.pin || '••••')}</span>
+            </div>
+            <p class="text-xs text-slate-300 break-all">URL: ${escapeHtml(getCardUrl(c.id))}</p>
+            <p class="text-[11px] text-slate-400">${escapeHtml(footer)}</p>
+          </div>
+        `).join('');
+      }
+
+      function renderAll() {
+        renderDashboard();
+        renderPrintCards();
+        renderSlips();
+      }
+
+      window.switchTab = function (tab) {
+        activeTab = tab;
+        document.getElementById('viewAdmin').classList.toggle('hidden', tab !== 'admin');
+        document.getElementById('viewPrintCards').classList.toggle('hidden', tab !== 'printCards');
+        document.getElementById('viewSlips').classList.toggle('hidden', tab !== 'slips');
+        renderAll();
+      };
+
+      window.setFilter = function (f) {
+        activeFilter = f;
+        document.querySelectorAll('.filter-pill').forEach(btn => {
+          const active = btn.dataset.filter === f;
+          btn.className = `filter-pill px-3.5 py-2 rounded-xl text-xs transition ${
+            active ? 'font-extrabold bg-yellow-400 text-slate-950' : 'font-bold bg-slate-900 text-slate-300 border border-slate-800'
+          }`;
+        });
+        renderDashboard();
+      };
+
+      window.copyCardLink = function (cardId) {
+        navigator.clipboard?.writeText(getCardUrl(cardId));
+        showToast(`Copied link for ${cardId}`, 'success');
+      };
+
+      window.openAuthModal = () => document.getElementById('authModal').classList.remove('hidden');
+      window.closeAuthModal = () => document.getElementById('authModal').classList.add('hidden');
+      window.handleAuthButton = async function () {
+        if (adminSession?.user && sb) {
+          await sb.auth.signOut();
+          adminSession = null;
+          updateAuthUi();
+          renderAll();
+          showToast('Signed out', 'info');
+        } else {
+          openAuthModal();
+        }
+      };
+
+      window.submitAdminLogin = async function (e) {
+        e.preventDefault();
+        if (!sb) return showToast('Supabase client unavailable', 'error');
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPassword').value;
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) return showToast(error.message, 'error');
+        adminSession = data.session;
+        updateAuthUi();
+        closeAuthModal();
+        await syncFromCloud(true);
+      };
+
+      window.openBulkModal = function () {
+        document.getElementById('bulkFooterInput').value = loadFooter();
+        document.getElementById('bulkModal').classList.remove('hidden');
+      };
+      window.closeBulkModal = () => document.getElementById('bulkModal').classList.add('hidden');
+      window.setBulkCount = function (cnt) {
+        document.getElementById('bulkCountInput').value = cnt;
+        document.querySelectorAll('.bulk-cnt-btn').forEach(b => {
+          const sel = Number(b.textContent) === cnt;
+          b.className = `bulk-cnt-btn py-2 rounded-xl text-xs transition ${sel ? 'font-black bg-yellow-400 text-slate-950' : 'font-bold bg-slate-800 text-slate-200'}`;
+        });
+      };
+
+      window.submitBulkGenerate = async function (e) {
+        e.preventDefault();
+        const count = Number(document.getElementById('bulkCountInput').value || 5);
+        const footer = document.getElementById('bulkFooterInput').value.trim() || DEFAULT_FOOTER;
+        saveFooterLocal(footer);
+
+        const cards = loadCards();
+        let maxNum = 105;
+        cards.forEach(c => {
+          const m = c.id.match(/(\d+)$/);
+          if (m) maxNum = Math.max(maxNum, Number(m[1]));
+        });
+
+        const added = [];
+        for (let i = 1; i <= count; i++) {
+          const pin = String(Math.floor(1000 + Math.random() * 9000));
+          added.push({
+            id: `CARD-${maxNum + i}`,
+            pin,
+            status: 'unclaimed',
+            businessName: '',
+            googleReview: '',
+            upi: '',
+            whatsapp: '',
+            instagram: '',
+            taps: 0
+          });
+        }
+
+        const next = [...cards, ...added];
+        saveCardsLocal(next);
+        try {
+          if (sb && adminSession?.user) {
+            await sb.from('hub_settings').upsert({ key: 'footer', value: footer });
+            await upsertCardsCloud(added);
+          }
+        } catch (err) {
+          showToast(`Saved locally; cloud sync: ${err.message}`, 'info');
+        }
+        closeBulkModal();
+        renderAll();
+        showToast(`${count} cards generated`, 'success');
+      };
+
+      window.openAdminEdit = function (cardId) {
+        if (!adminSession?.user) {
+          showToast('Please sign in as Admin to edit cards', 'info');
+          openAuthModal();
+          return;
+        }
+        const card = loadCards().find(c => c.id === cardId);
+        if (!card) return;
+        document.getElementById('editCardId').value = card.id;
+        document.getElementById('adminEditBadge').textContent = `${card.id} • ADMIN EDIT`;
+        document.getElementById('editBiz').value = card.businessName || '';
+        document.getElementById('editGoogle').value = card.googleReview || '';
+        document.getElementById('editUpi').value = card.upi || '';
+        document.getElementById('editWa').value = card.whatsapp || '';
+        document.getElementById('editInsta').value = card.instagram || '';
+        document.getElementById('editStatus').value = card.status === 'paused' ? 'paused' : 'active';
+        document.getElementById('adminEditModal').classList.remove('hidden');
+      };
+      window.closeAdminEditModal = () => document.getElementById('adminEditModal').classList.add('hidden');
+
+      window.submitAdminEdit = async function (e) {
+        e.preventDefault();
+        const id = document.getElementById('editCardId').value;
+        const cards = loadCards();
+        const idx = cards.findIndex(c => c.id === id);
+        if (idx === -1) return;
+
+        cards[idx] = {
+          ...cards[idx],
+          businessName: document.getElementById('editBiz').value.trim(),
+          googleReview: document.getElementById('editGoogle').value.trim(),
+          upi: document.getElementById('editUpi').value.trim(),
+          whatsapp: document.getElementById('editWa').value.trim(),
+          instagram: document.getElementById('editInsta').value.trim(),
+          status: document.getElementById('editStatus').value
+        };
+        saveCardsLocal(cards);
+        try {
+          await upsertCardsCloud([cards[idx]]);
+          showToast(`${id} updated on cloud`, 'success');
+        } catch (err) {
+          showToast(`Saved locally; cloud error: ${err.message}`, 'error');
+        }
+        closeAdminEditModal();
+        renderAll();
+      };
+
+      window.openClientPreview = async function (cardId) {
+        let cardInfo = null;
+        if (sb) {
+          const { data, error } = await sb.rpc('scan_card', { p_card_id: cardId });
+          if (!error && Array.isArray(data) && data[0]) {
+            const r = data[0];
+            cardInfo = {
+              id: r.id || cardId,
+              status: r.status || 'unclaimed',
+              businessName: r.business_name || '',
+              googleReview: r.google_review || '',
+              upi: r.upi || '',
+              whatsapp: r.whatsapp || '',
+              instagram: r.instagram || '',
+              taps: Number(r.taps ?? 0)
+            };
+            const cards = loadCards();
+            const idx = cards.findIndex(c => c.id === cardId);
+            if (idx !== -1) {
+              cards[idx] = { ...cards[idx], ...cardInfo };
+              saveCardsLocal(cards);
+            }
+          }
+        }
+        if (!cardInfo) {
+          const local = loadCards().find(c => c.id === cardId);
+          if (!local) return showToast('Card not found', 'error');
+          local.taps = Number(local.taps || 0) + 1;
+          saveCardsLocal(loadCards().map(c => c.id === cardId ? local : c));
+          cardInfo = local;
+        }
+
+        document.getElementById('clientModalBadge').textContent = `${cardInfo.id} • ${cardInfo.status.toUpperCase()} • ${cardInfo.taps} TAPS`;
+        const body = document.getElementById('clientModalBody');
+
+        if (cardInfo.status === 'unclaimed') {
+          body.innerHTML = `
+            <form onsubmit="submitClientActivation(event, '${escapeHtml(cardInfo.id)}')" class="space-y-3">
+              <h3 class="text-base font-black text-white">Activate Smart Card</h3>
+              <p class="text-xs text-slate-400">Enter the 4-digit confidential PIN from your envelope insert.</p>
+              <input name="pin" type="text" inputmode="numeric" maxlength="4" required placeholder="4-digit PIN" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm font-mono text-white" />
+              <input name="businessName" type="text" required placeholder="Business Name *" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+              <input name="googleReview" type="url" placeholder="Google Review Link" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+              <div class="grid grid-cols-2 gap-2">
+                <input name="upi" type="text" placeholder="UPI ID" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+                <input name="whatsapp" type="tel" placeholder="WhatsApp" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white" />
+              </div>
+              <input name="instagram" type="url" placeholder="Instagram / Website URL" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+              <button type="submit" class="w-full py-3 rounded-xl text-sm font-black bg-emerald-400 hover:bg-emerald-300 text-slate-950">Activate Card</button>
+            </form>
+          `;
+        } else {
+          body.innerHTML = `
+            <div class="space-y-3">
+              <h3 class="text-lg font-black text-white">${escapeHtml(cardInfo.businessName || cardInfo.id)}</h3>
+              <p class="text-xs text-slate-400">Status: <span class="text-yellow-300 font-bold uppercase">${escapeHtml(cardInfo.status)}</span></p>
+              ${cardInfo.googleReview ? `<a href="${escapeHtml(cardInfo.googleReview)}" target="_blank" rel="noopener" class="block w-full text-center py-2.5 rounded-xl text-xs font-black bg-yellow-400 text-slate-950">Google Review</a>` : ''}
+              ${cardInfo.whatsapp ? `<a href="https://wa.me/${escapeHtml(cardInfo.whatsapp.replace(/\D/g, ''))}" target="_blank" rel="noopener" class="block w-full text-center py-2.5 rounded-xl text-xs font-black bg-emerald-400 text-slate-950">WhatsApp</a>` : ''}
+              ${cardInfo.instagram ? `<a href="${escapeHtml(cardInfo.instagram)}" target="_blank" rel="noopener" class="block w-full text-center py-2.5 rounded-xl text-xs font-black bg-sky-400 text-slate-950">Instagram / Website</a>` : ''}
+              ${cardInfo.upi ? `<div class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-200">UPI: ${escapeHtml(cardInfo.upi)}</div>` : ''}
+            </div>
+          `;
+        }
+        document.getElementById('clientModal').classList.remove('hidden');
+      };
+
+      window.submitClientActivation = async function (e, cardId) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const payload = {
+          pin: String(fd.get('pin') || '').trim(),
+          businessName: String(fd.get('businessName') || '').trim(),
+          googleReview: String(fd.get('googleReview') || '').trim(),
+          upi: String(fd.get('upi') || '').trim(),
+          whatsapp: String(fd.get('whatsapp') || '').trim(),
+          instagram: String(fd.get('instagram') || '').trim()
+        };
+
+        if (sb) {
+          const { data, error } = await sb.rpc('activate_card_with_pin', {
+            p_card_id: cardId,
+            p_pin: payload.pin,
+            p_business_name: payload.businessName,
+            p_google_review: payload.googleReview,
+            p_upi: payload.upi,
+            p_whatsapp: payload.whatsapp,
+            p_instagram: payload.instagram
+          });
+          if (error || !data) {
+            return showToast(error?.message || 'Invalid PIN or card already active', 'error');
+          }
+        } else {
+          const cards = loadCards();
+          const idx = cards.findIndex(c => c.id === cardId);
+          if (idx === -1 || cards[idx].pin !== payload.pin) {
+            return showToast('Invalid PIN', 'error');
+          }
+          cards[idx] = { ...cards[idx], ...payload, status: 'active' };
+          saveCardsLocal(cards);
+        }
+
+        closeClientModal();
+        await syncFromCloud(false);
+        renderAll();
+        showToast(`${cardId} activated!`, 'success');
+      };
+
+      window.closeClientModal = () => document.getElementById('clientModal').classList.add('hidden');
+
+      window.triggerPrint = function (mode) {
+        document.body.classList.remove('printing-cards', 'printing-slips');
+        document.body.classList.add(mode === 'slips' ? 'printing-slips' : 'printing-cards');
+        window.print();
+        setTimeout(() => document.body.classList.remove('printing-cards', 'printing-slips'), 500);
+      };
+
+      function downloadFile(filename, content, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+
+      window.exportJson = () => downloadFile('smart-connect-cards.json', JSON.stringify(loadCards(), null, 2), 'application/json');
+      window.exportCsv = function () {
+        const rows = loadCards();
+        const headers = ['id', 'status', 'businessName', 'googleReview', 'upi', 'whatsapp', 'instagram', 'taps'];
+        const csv = [headers.join(','), ...rows.map(r => headers.map(h => JSON.stringify(r[h] ?? '')).join(','))].join('\n');
+        downloadFile('smart-connect-cards.csv', csv, 'text/csv');
+      };
+      window.importJson = function (e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || '[]'));
+            if (!Array.isArray(parsed)) throw new Error('Invalid JSON');
+            saveCardsLocal(parsed.map(normalizeCard));
+            renderAll();
+            showToast('JSON imported', 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        };
+        reader.readAsText(file);
+      };
+
+      window.resetDemo = function () {
+        saveCardsLocal(cloneSeed());
+        saveFooterLocal(DEFAULT_FOOTER);
+        renderAll();
+        showToast('Demo data restored locally', 'info');
+      };
+
+      (async function init() {
+        if (sb) {
+          const { data } = await sb.auth.getSession();
+          adminSession = data.session;
+          sb.auth.onAuthStateChange((_event, session) => {
+            adminSession = session;
+            updateAuthUi();
+            renderAll();
+          });
+        }
+        updateAuthUi();
+        renderAll();
+        await syncFromCloud(false);
+
+        const cardParam = new URLSearchParams(window.location.search).get('card');
+        if (cardParam) openClientPreview(cardParam.trim().toUpperCase());
+      })();
+    })();
+  </script>
+</body>
+</html>
