@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Connect Hub | Owner: Waseem Akram</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      background-color: #0b0f19;
+      color: #f8fafc;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+    .panel-surface {
+      background: linear-gradient(155deg, #141a29 0%, #0e1320 65%, #0b0f19 100%);
+      border: 1px solid rgba(250, 204, 21, 0.22);
+    }
+    @keyframes toastDrop {
+      from { transform: translateY(-14px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .toast-anim { animation: toastDrop 0.22s ease-out forwards; }
+
+    @media print {
+      body * { visibility: hidden !important; }
+      body.printing-cards #printCardsRoot,
+      body.printing-cards #printCardsRoot * { visibility: visible !important; }
+      body.printing-cards #printCardsRoot {
+        position: fixed !important;
+        inset: 0 !important;
+        background: #ffffff !important;
+        padding: 0.15in !important;
+        overflow: visible !important;
+      }
+      body.printing-cards .print-cards-grid {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 0.2in !important;
+      }
+      body.printing-cards .print-card-tile {
+        width: 4in !important;
+        height: 4in !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        border: 1px dashed #64748b !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        background: #0b0f19 !important;
+      }
+      body.printing-cards .print-card-tile canvas {
+        width: 4in !important;
+        height: 4in !important;
+        display: block !important;
+      }
+      body.printing-slips #printSlipsRoot,
+      body.printing-slips #printSlipsRoot * { visibility: visible !important; }
+      body.printing-slips #printSlipsRoot {
+        position: fixed !important;
+        inset: 0 !important;
+        background: #ffffff !important;
+        padding: 0.25in !important;
+        overflow: visible !important;
+      }
+      body.printing-slips .slip-card {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <div id="toastContainer" class="fixed top-3 left-1/2 -translate-x-1/2 z-[120] flex flex-col items-center gap-2 w-[92%] max-w-md pointer-events-none"></div>
+
+  <header class="sticky top-0 z-40 border-b border-slate-800/90 bg-[#0b0f19]/95 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-yellow-400 to-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-lg shadow-yellow-500/20">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 8.5a7.5 7.5 0 0 1 0 7M9.5 6.2a11.8 11.8 0 0 1 0 11.6M13 4a16 16 0 0 1 0 16" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-black text-white leading-tight truncate">Smart Connect Hub</h1>
+          <p id="authStatusText" class="text-xs font-semibold text-yellow-400 truncate">Owner: Waseem Akram • Cloud Sync</p>
+        </div>
+      </div>
+
+      <nav class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button id="tabAdmin" onclick="switchTab('admin')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-yellow-400 text-slate-950 shadow transition">
+          Admin Dashboard
+        </button>
+        <button id="tabPrintCards" onclick="switchTab('printCards')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+          Full Print Cards Sheet (4×4 in)
+        </button>
+        <button id="tabSlips" onclick="switchTab('slips')" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+          Confidential Activation Slips (PIN)
+        </button>
+        <button id="authActionBtn" onclick="handleAuthButton()" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition">
+          Admin Login
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-7 space-y-6">
+    <section id="viewAdmin" class="space-y-5">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Cards</p>
+          <p id="kpiTotal" class="text-2xl sm:text-3xl font-black text-white mt-1">0</p>
+        </div>
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-sky-400">Unclaimed Stock</p>
+          <p id="kpiUnclaimed" class="text-2xl sm:text-3xl font-black text-sky-400 mt-1">0</p>
+        </div>
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Active Clients</p>
+          <p id="kpiActive" class="text-2xl sm:text-3xl font-black text-emerald-400 mt-1">0</p>
+        </div>
+        <div class="panel-surface rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-yellow-400">Total Taps / Scans</p>
+          <p id="kpiTaps" class="text-2xl sm:text-3xl font-black text-yellow-400 mt-1">0</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="openBulkModal()" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg shadow-yellow-500/20 active:scale-95 transition">
+          + Bulk Generate IDs
+        </button>
+        <button onclick="syncFromCloud(true)" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-yellow-300 border border-slate-700 active:scale-95 transition">
+          Sync Cloud
+        </button>
+        <button onclick="exportCsv()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-slate-700 active:scale-95 transition">
+          Export CSV
+        </button>
+        <button onclick="exportJson()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-700 active:scale-95 transition">
+          Export JSON
+        </button>
+        <label class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-700 active:scale-95 transition cursor-pointer">
+          Import JSON
+          <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" onchange="importJson(event)" />
+        </label>
+        <button onclick="resetDemo()" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-red-500/15 text-red-300 border border-slate-700 active:scale-95 transition">
+          Reset Demo
+        </button>
+      </div>
+
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button data-filter="all" onclick="setFilter('all')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-extrabold bg-yellow-400 text-slate-950 transition">All</button>
+          <button data-filter="unclaimed" onclick="setFilter('unclaimed')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 transition">Unclaimed</button>
+          <button data-filter="active" onclick="setFilter('active')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 transition">Active</button>
+          <button data-filter="paused" onclick="setFilter('paused')" class="filter-pill px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-300 border border-slate-800 transition">Paused</button>
+        </div>
+        <input id="searchInput" type="text" oninput="renderDashboard()" placeholder="Search Card ID, 4-digit PIN, or shop name..." class="w-full sm:w-80 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-yellow-400" />
+      </div>
+
+      <div id="cardsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+    </section>
+
+    <section id="viewPrintCards" class="hidden space-y-4">
+      <div class="panel-surface rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <span class="inline-block px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-yellow-400/15 text-yellow-300 border border-yellow-400/30">
+            4×4 inch (101.6 × 101.6 mm) • 1200×1200 px @ 300 DPI • Matte Finish • Safe Margin: 3–4 mm • Tip: Place NTAG213/215 behind center
+          </span>
+          <p class="text-xs text-slate-400 pt-1">
+            Security Notice: 4-digit PINs are <strong class="text-emerald-400">strictly excluded</strong> from outer cards and PNG exports.
+          </p>
+        </div>
+        <button onclick="triggerPrint('cards')" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg shrink-0 active:scale-95 transition">
+          Print 4×4 in Sheet
+        </button>
+      </div>
+      <div id="printCardsRoot">
+        <div id="printCardsGrid" class="print-cards-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <section id="viewSlips" class="hidden space-y-4">
+      <div class="panel-surface rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-white">Confidential Activation Slips (A4 Envelope Inserts)</h2>
+          <p class="text-xs text-slate-400">Print on A4 white paper, cut along dashed lines, and seal inside each card envelope.</p>
+        </div>
+        <button onclick="triggerPrint('slips')" class="px-5 py-3 rounded-xl text-xs sm:text-sm font-black bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-lg shrink-0 active:scale-95 transition">
+          Print Slips / Save PDF
+        </button>
+      </div>
+      <div id="printSlipsRoot">
+        <div id="slipsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bulk Modal -->
+  <div id="bulkModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+        <h3 class="text-base font-extrabold text-white">+ Bulk Generate Smart Card IDs</h3>
+        <button onclick="closeBulkModal()" class="text-slate-400 hover:text-white text-lg font-bold px-2">✕</button>
+      </div>
+      <form onsubmit="submitBulkGenerate(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1.5">Batch Count</label>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" onclick="setBulkCount(5)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-black bg-yellow-400 text-slate-950">5</button>
+            <button type="button" onclick="setBulkCount(10)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">10</button>
+            <button type="button" onclick="setBulkCount(25)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">25</button>
+            <button type="button" onclick="setBulkCount(50)" class="bulk-cnt-btn py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">50</button>
+          </div>
+          <input id="bulkCountInput" type="hidden" value="5" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1.5">Brand Footer (Saved &amp; Printed on Cards &amp; Slips)</label>
+          <input id="bulkFooterInput" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeBulkModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-200">Cancel</button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950">Generate Cards</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Edit Modal -->
+  <div id="adminEditModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md panel-surface rounded-3xl shadow-2xl overflow-hidden my-auto">
+      <div class="h-1.5 bg-gradient-to-r from-yellow-400 via-amber-400 to-emerald-400"></div>
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <span id="adminEditBadge" class="text-xs font-mono font-extrabold text-yellow-400">CARD-105 • ADMIN EDIT</span>
+        <button onclick="closeAdminEditModal()" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200">Close ✕</button>
+      </div>
+      <form onsubmit="submitAdminEdit(event)" class="p-5 sm:p-6 space-y-3">
+        <input id="editCardId" type="hidden" />
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Business Name *</label>
+          <input id="editBiz" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Google Review Link</label>
+          <input id="editGoogle" type="url" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-300 mb-1">UPI ID</label>
+            <input id="editUpi" type="text" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-yellow-400" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-300 mb-1">WhatsApp Number</label>
+            <input id="editWa" type="tel" class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-yellow-400" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Instagram / Website URL</label>
+          <input id="editInsta" type="url" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Card Status</label>
+          <select id="editStatus" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400">
+            <option value="active">Active</option>
+            <option value="paused">Paused</option>
+          </select>
+        </div>
+        <button type="submit" class="w-full py-3 rounded-xl text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg transition mt-2">
+          Save Changes (Admin Override)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Client Activation / Live Card Modal -->
+  <div id="clientModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-md panel-surface rounded-3xl shadow-2xl overflow-hidden my-auto relative">
+      <div class="h-1.5 bg-gradient-to-r from-yellow-400 via-amber-400 to-sky-400"></div>
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <span id="clientModalBadge" class="text-xs font-mono font-extrabold text-yellow-400">CARD-101</span>
+        <button onclick="closeClientModal()" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200">Close ✕</button>
+      </div>
+      <div id="clientModalBody" class="p-5 sm:p-6"></div>
+    </div>
+  </div>
+
+  <!-- Admin Login Modal -->
+  <div id="authModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm panel-surface rounded-3xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <span class="text-xs font-mono font-extrabold text-yellow-400">SUPABASE ADMIN LOGIN</span>
+        <button onclick="closeAuthModal()" class="px-3 py-1 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200">Close ✕</button>
+      </div>
+      <form onsubmit="submitAdminLogin(event)" class="p-5 space-y-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Admin Email</label>
+          <input id="loginEmail" type="email" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-300 mb-1">Password</label>
+          <input id="loginPassword" type="password" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-yellow-400" />
+        </div>
+        <button type="submit" class="w-full py-3 rounded-xl text-sm font-black bg-yellow-400 hover:bg-yellow-300 text-slate-950 shadow-lg transition">
+          Sign In
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const SUPABASE_URL = 'https://atjedybwcxjrvrehxkhr.supabase.co';
+      const SUPABASE_ANON_KEY = 'sb_publishable_5fffKcS_GtwaqlRfp9qWzA_9dsuIWkp';
+      const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+      const STORAGE_CARDS_KEY = 'smart_connect_hub_cards_v2';
+      const STORAGE_FOOTER_KEY = 'smart_connect_hub_footer_v2';
+      const DEFAULT_FOOTER = 'Powered by Waseem Akram • Smart Connect Cards';
+
+      const SEED_CARDS = [
+        { id: 'CARD-101', pin: '4821', status: 'unclaimed', businessName: '', googleReview: '', upi: '', whatsapp: '', instagram: '', taps: 0 },
+       
